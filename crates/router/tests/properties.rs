@@ -11,7 +11,7 @@ use pare_common::db::design::NetlistDB;
 use pare_common::db::global_route::{NetRoute, RoutePoint, RouteSource};
 use pare_common::db::indices::NetId;
 use pare_common::db::writer::def;
-use pare_common::testing::designs::{self, InverterNetwork, inverter_networks};
+use pare_common::testing::designs::{self, GateNetwork, gate_networks};
 use pare_router::{GlobalSession, RouteSetup, route};
 use pare_verify::drc::check_drc;
 use pare_verify::routing::net_components;
@@ -19,7 +19,7 @@ use proptest::prelude::*;
 use proptest::test_runner::{Config, RngSeed};
 
 /// The DEF of `design` routed on a pool of `threads` threads.
-fn routed_on(design: &InverterNetwork, threads: usize) -> String {
+fn routed_on(design: &GateNetwork, threads: usize) -> String {
     let mut db = designs::parse(&design.def_text());
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(threads)
@@ -90,7 +90,7 @@ proptest! {
     #![proptest_config(config())]
 
     #[test]
-    fn routing_a_roomy_design_connects_every_net_and_breaks_no_rule(design in inverter_networks()) {
+    fn routing_a_roomy_design_connects_every_net_and_breaks_no_rule(design in gate_networks()) {
         let mut db = designs::parse(&design.def_text());
 
         let summary = route(&mut db, &RouteSetup::from(&RoutingConfig::default())).unwrap();
@@ -105,12 +105,12 @@ proptest! {
     }
 
     #[test]
-    fn one_thread_and_many_route_a_design_alike(design in inverter_networks()) {
+    fn one_thread_and_many_route_a_design_alike(design in gate_networks()) {
         prop_assert_eq!(routed_on(&design, 1), routed_on(&design, 4));
     }
 
     #[test]
-    fn every_global_route_reaches_each_pin_of_its_net(design in inverter_networks()) {
+    fn every_global_route_reaches_each_pin_of_its_net(design in gate_networks()) {
         let db = designs::parse(&design.def_text());
 
         let session = GlobalSession::new(&db, &RouteSetup::from(&RoutingConfig::default()), &mut |_| {}).unwrap();
@@ -125,7 +125,7 @@ proptest! {
     }
 
     #[test]
-    fn a_routed_design_reads_back_from_its_def_as_it_was_written(design in inverter_networks()) {
+    fn a_routed_design_reads_back_from_its_def_as_it_was_written(design in gate_networks()) {
         let mut db = designs::parse(&design.def_text());
         let _ = route(&mut db, &RouteSetup::from(&RoutingConfig::default())).unwrap();
 

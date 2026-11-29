@@ -217,7 +217,7 @@ proptest! {
 
     #[test]
     fn the_grids_usage_is_the_demand_of_the_routes_it_holds(
-        design in designs::inverter_networks(),
+        design in designs::gate_networks(),
     ) {
         let db = designs::parse(&design.def_text());
         let config = RoutingConfig::default();

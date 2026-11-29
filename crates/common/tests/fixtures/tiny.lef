@@ -169,6 +169,37 @@ MACRO NAND2
   END Y
 END NAND2
 
+# A two-input cell whose inputs a via can reach together: NAND2's sit on
+# neighbouring M2 tracks, where no pair of V1 vias on them keeps clear of
+# each other, so neither OpenROAD's pin access nor PARE's can route both.
+MACRO NOR2
+  CLASS CORE ;
+  SIZE 0.6 BY 2.0 ;
+  SYMMETRY X Y ;
+  SITE core ;
+  PIN A
+    DIRECTION INPUT ;
+    PORT
+      LAYER M1 ;
+        RECT 0.05 0.4 0.15 0.6 ;
+    END
+  END A
+  PIN B
+    DIRECTION INPUT ;
+    PORT
+      LAYER M1 ;
+        RECT 0.45 0.4 0.55 0.6 ;
+    END
+  END B
+  PIN Y
+    DIRECTION OUTPUT ;
+    PORT
+      LAYER M1 ;
+        RECT 0.25 0.2 0.35 1.8 ;
+    END
+  END Y
+END NOR2
+
 MACRO RAM
   CLASS BLOCK ;
   SIZE 2.0 BY 4.0 ;

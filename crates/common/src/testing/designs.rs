@@ -89,33 +89,57 @@ fn ring_def(
     text
 }
 
-/// Columns of cell slots a row of [`InverterNetwork`] holds, each slot six
+/// Columns of cell slots a row of [`GateNetwork`] holds, each slot six
 /// sites wide.
 const SLOT_COLUMNS: i64 = 16;
-/// Rows of [`InverterNetwork`]'s core; cells stand on every other one.
+/// Rows of [`GateNetwork`]'s core; cells stand on every other one.
 const ROWS: i64 = 12;
 /// The width of a slot, in database units: six sites of 0.2 um.
 const SLOT: i64 = 1200;
 /// The height of a row, in database units.
 const ROW_HEIGHT: i64 = 2000;
 
-/// A roomy design: inverters in some of the slots of every other row, every
-/// inverter's output wired to the inputs of others.
-// Inverters alone: the fixture's NAND2 has its inputs one M2 track apart, and
-// pin access does not yet keep neighbouring pins' vias apart (issue #87).
+/// The fixture cells a [`GateNetwork`] is built from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Gate {
+    /// `INV`, with input `A`.
+    Inverter,
+    /// `NOR2`, with inputs `A` and `B`.
+    Nor,
+}
+
+impl Gate {
+    const fn master(self) -> &'static str {
+        match self {
+            Self::Inverter => "INV",
+            Self::Nor => "NOR2",
+        }
+    }
+
+    const fn inputs(self) -> &'static [&'static str] {
+        match self {
+            Self::Inverter => &["A"],
+            Self::Nor => &["A", "B"],
+        }
+    }
+}
+
+/// A roomy design: inverters and NOR gates in some of the slots of every
+/// other row, every gate's output wired to the inputs of others.
 #[derive(Clone, Debug)]
-pub struct InverterNetwork {
-    /// Each gate's slot, as a column below [`SLOT_COLUMNS`] and an even row
-    /// below [`ROWS`].
-    gates: Vec<(i64, i64)>,
+pub struct GateNetwork {
+    /// Each gate's cell and slot, as a column below [`SLOT_COLUMNS`] and an
+    /// even row below [`ROWS`].
+    gates: Vec<(Gate, (i64, i64))>,
     /// Each net's driving gate and the gates whose inputs it loads.
     nets: Vec<(usize, Vec<usize>)>,
 }
 
-impl InverterNetwork {
+impl GateNetwork {
     /// The DEF of the design over the fixture library, with routing tracks;
-    /// a load that would drive itself or whose input an earlier net took is
-    /// left out, and so is a net left with no load.
+    /// a load takes its gate's first input no earlier net took, and is left
+    /// out when it would drive itself or no input is left, and so is a net
+    /// left with no load.
     #[must_use]
     pub fn def_text(&self) -> String {
         let (w, h) = (SLOT_COLUMNS * SLOT, ROWS * ROW_HEIGHT);
@@ -133,11 +157,12 @@ impl InverterNetwork {
         let _ = writeln!(text, "TRACKS X 100 DO {} STEP 200 LAYER M2 ;", w / 200);
         let _ = writeln!(text, "TRACKS Y 200 DO {} STEP 400 LAYER M3 ;", h / 400);
         let _ = writeln!(text, "COMPONENTS {} ;", self.gates.len());
-        for (g, &(c, r)) in self.gates.iter().enumerate() {
+        for (g, &(gate, (c, r))) in self.gates.iter().enumerate() {
             let orient = if r % 2 == 0 { "N" } else { "FS" };
             let _ = writeln!(
                 text,
-                "- g{g} INV + PLACED ( {} {} ) {orient} ;",
+                "- g{g} {} + PLACED ( {} {} ) {orient} ;",
+                gate.master(),
                 c * SLOT,
                 r * ROW_HEIGHT
             );
@@ -152,13 +177,15 @@ impl InverterNetwork {
     }
 
     fn net_lines(&self) -> Vec<String> {
-        let mut free = vec![true; self.gates.len()];
+        let mut taken = vec![0; self.gates.len()];
         let mut nets = Vec::new();
         for &(driver, ref loads) in &self.nets {
             let mut pins = vec![format!("( g{driver} Y )")];
             for &load in loads {
-                if load != driver && std::mem::take(&mut free[load]) {
-                    pins.push(format!("( g{load} A )"));
+                let inputs = self.gates[load].0.inputs();
+                if load != driver && taken[load] < inputs.len() {
+                    pins.push(format!("( g{load} {} )", inputs[taken[load]]));
+                    taken[load] += 1;
                 }
             }
             if pins.len() > 1 {
@@ -169,20 +196,23 @@ impl InverterNetwork {
     }
 }
 
-/// Roomy networks of 4 to 23 inverters, each driving up to three others.
-pub fn inverter_networks() -> impl Strategy<Value = InverterNetwork> {
+/// Roomy networks of 4 to 23 inverters and NOR gates, each driving up to
+/// three others.
+pub fn gate_networks() -> impl Strategy<Value = GateNetwork> {
     let slots: Vec<(i64, i64)> = (0..ROWS)
         .step_by(2)
         .flat_map(|r| (0..SLOT_COLUMNS).map(move |c| (c, r)))
         .collect();
+    let gate = prop_oneof![Just(Gate::Inverter), Just(Gate::Nor)];
     prop::sample::subsequence(slots, 4..24)
-        .prop_flat_map(|slots| {
+        .prop_flat_map(move |slots| {
             let n = slots.len();
+            let cells = prop::collection::vec(gate.clone(), n);
             let loads = prop::collection::vec(prop::collection::vec(0..n, 1..4), n);
-            (Just(slots), loads)
+            (Just(slots), cells, loads)
         })
-        .prop_map(|(gates, loads)| InverterNetwork {
-            gates,
+        .prop_map(|(slots, cells, loads)| GateNetwork {
+            gates: cells.into_iter().zip(slots).collect(),
             nets: loads.into_iter().enumerate().collect(),
         })
 }
